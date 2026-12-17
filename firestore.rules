@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Waiting list and presence: one small document per visitor.
+    match /lobby/{id} {
+      allow read, write: if true;
+    }
+
+    // Chat messages: anyone in the app can read and post; messages cannot be edited.
+    match /rooms/{rid}/msgs/{mid} {
+      allow read: if true;
+      allow create: if request.resource.data.text is string
+                    && request.resource.data.text.size() <= 500;
+      allow delete: if true;
+    }
+
+    // Tic-tac-toe and rock paper scissors state.
+    match /rooms/{rid}/game/{gid} {
+      allow read, write: if true;
+    }
+  }
+}

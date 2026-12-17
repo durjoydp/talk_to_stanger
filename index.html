@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hello stranger</title>
+<meta name="description" content="Get paired with a random stranger under an animal name, then chat and play tic-tac-toe or rock paper scissors together.">
+<meta name="theme-color" content="#15122b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath d='M4 8c0-3 4-4 9-4s9 1 9 4v11c0 4-4 7-9 7s-9-3-9-7z' fill='%23ffb84d'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=DM+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<div id="app">
+  <section id="v-lobby" class="view">
+    <div class="brand">
+      <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="10" y="0" width="6" height="4" rx="2" fill="#a8a3cb"/><path d="M4 8c0-3 4-4 9-4s9 1 9 4v11c0 4-4 7-9 7s-9-3-9-7z" fill="#ffb84d"/><path d="M13 4c-3 0-5 7-5 11s2 11 5 11 5-7 5-11-2-11-5-11z" fill="#ffd98f" opacity=".7"/><rect x="9" y="26" width="8" height="3" rx="1.5" fill="#a8a3cb"/></svg>
+      Hello stranger
+    </div>
+    <div class="hero">
+      <h1>One lantern meets <em>another.</em></h1>
+      <p class="lede">Press the button and you are paired with whoever is waiting. Talk, trade questions, or settle it with a game of tic-tac-toe.</p>
+      <div class="me-card">
+        <div class="avatar" id="meAv"></div>
+        <div><div class="label">Your name tonight</div><div class="alias" id="meName"></div></div>
+        <button class="ghost" id="reroll" type="button">New name</button>
+      </div>
+      <button class="cta" id="find" type="button" disabled>Connecting to the sky…</button>
+      <p class="crowd" id="crowd"></p>
+      <p class="note" id="accessNote" hidden></p>
+      <ul class="what">
+        <li><span><strong>No sign-up.</strong> You get a random animal name for each visit.</span></li>
+        <li><span><strong>Two games built in.</strong> Tic-tac-toe and rock paper scissors, plus icebreaker cards.</span></li>
+        <li><span><strong>Leave any time.</strong> Your messages are deleted when you go. Keep personal details to yourself.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="v-search" class="view" hidden>
+    <div class="pulse"><i></i><i></i><i></i><div class="avatar" id="searchAv"></div></div>
+    <h2>Looking for another lantern…</h2>
+    <p>Keep this tab open. To try it alone, open the page in a second tab and press the button there too.</p>
+    <button class="ghost" id="cancel" type="button">Cancel</button>
+  </section>
+
+  <section id="v-room" class="view" hidden>
+    <header class="room-head">
+      <div class="peer">
+        <div class="avatar" id="peerAv"></div>
+        <div><div id="peerName"></div><div class="peer-status" id="peerStatus" data-s="connecting"></div></div>
+      </div>
+      <div class="head-actions">
+        <button class="ghost" id="next" type="button">Next stranger</button>
+        <button class="ghost" id="leave" type="button">Leave</button>
+      </div>
+    </header>
+    <nav class="tabs" aria-label="Room sections">
+      <button type="button" id="tabChat" data-pane="chat" class="on">Chat</button>
+      <button type="button" id="tabPlay" data-pane="play">Play</button>
+    </nav>
+    <div class="room-body" data-pane="chat">
+      <section class="pane" id="pane-chat" aria-label="Chat">
+        <div class="log" id="log" aria-live="polite"></div>
+        <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="ghost" id="bannerNext" type="button" hidden>Find another stranger</button></div>
+        <form id="composer" autocomplete="off">
+          <input id="msg" maxlength="500" placeholder="Say something kind…" aria-label="Message">
+          <button class="send" type="submit">Send</button>
+        </form>
+      </section>
+      <section class="pane play" id="pane-play" aria-label="Games">
+        <div class="game-tabs" id="gameTabs">
+          <button type="button" class="on" data-game="ttt">Tic-tac-toe</button>
+          <button type="button" data-game="rps">Rock paper scissors</button>
+          <button type="button" data-game="ice">Icebreakers</button>
+        </div>
+        <div class="game" id="g-ttt">
+          <div class="score"><div><b id="tYou">0</b><span>You</span></div><div><b id="tDraw">0</b><span>Draws</span></div><div><b id="tThem">0</b><span id="tThemName">Them</span></div></div>
+          <p class="status" id="tStatus"></p>
+          <div id="board"></div>
+          <button class="ghost" id="tAgain" type="button" hidden>Play again</button>
+        </div>
+        <div class="game" id="g-rps" hidden>
+          <div class="score"><div><b id="rYou">0</b><span>You</span></div><div><b id="rThem">0</b><span id="rThemName">Them</span></div></div>
+          <div class="reveal" id="rReveal"></div>
+          <p class="status" id="rStatus"></p>
+          <div class="hands" id="hands"></div>
+          <button class="ghost" id="rAgain" type="button" hidden>Next round</button>
+        </div>
+        <div class="game" id="g-ice" hidden>
+          <p class="lede" style="text-align:center;font-size:1rem">Stuck for words? Draw a card. It lands in the chat for both of you.</p>
+          <button class="cta" id="draw" type="button" style="font-size:1rem;padding:12px 26px">Draw a card</button>
+          <p class="lastcard empty" id="lastCard">No card drawn yet.</p>
+        </div>
+      </section>
+    </div>
+  </section>
+</div>
+<div id="toast" role="status"></div>
+
+
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
