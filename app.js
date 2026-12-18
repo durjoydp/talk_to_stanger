@@ -39,25 +39,31 @@
   const HANDS = [['r','✊','Rock'],['p','✋','Paper'],['s','✌️','Scissors']];
 
   const newAlias = () => { const a = ADJ[rnd(ADJ.length)], an = ANI[rnd(ANI.length)]; return { alias: a + ' ' + an[0], emoji: an[1], hue: rnd(360) }; };
-  const uid = store('hs_uid') || (() => { const u = 'u' + rid(12); store('hs_uid', u); return u; })();
-  let me = null;
-  try { me = JSON.parse(store('hs_me') || 'null'); } catch (e) { me = null; }
-  if (!me || !me.alias) { me = newAlias(); store('hs_me', JSON.stringify(me)); }
+  const uid = 'u' + rid(12);
+  let me = newAlias();
 
   const S = {
     phase: 'lobby', lobby: new Map(), rid: null, partner: null, peer: null, roomStart: 0,
     msgs: new Map(), ttt: null, rps: null, unsubs: [], leftRooms: new Set(), matching: false,
-    usedCards: new Set(), lastPeer: '', crowd: 0, lobbyUnsub: null, partnerSeen: false, tttMade: false, rpsMade: false, rpsDone: -1, game: 'ttt'
+    usedCards: new Set(), lastPeer: '', serverOk: false, noteTimer: null, crowd: 0, lobbyUnsub: null, partnerSeen: false, tttMade: false, rpsMade: false, rpsDone: -1, game: 'ttt'
   };
   let db = null, configured = false;
   const cfg = window.FIREBASE_CONFIG;
   const hasKeys = !!(cfg && cfg.apiKey && !/^YOUR_/.test(cfg.apiKey));
 
-  const fresh = (d) => d && Date.now() - (d.seen || 0) < 70000;
+  let skew = 0;
+  const now = () => Date.now() + skew;
+  const fresh = (d) => d && now() - (d.seen || 0) < 70000;
   const expiry = () => new Date(Date.now() + 864e5);
   const myDoc = () => db.doc('lobby/' + uid);
   const isNarrow = () => window.matchMedia('(max-width:860px)').matches;
   let tt; const toast = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3500); };
+  const errMsg = (e) => {
+    const c = (e && e.code) || '';
+    if (/permission/.test(c)) return 'The database rules block this. Publish firestore.rules in Firebase, then try again.';
+    if (/unavailable|not-found|deadline/.test(c)) return "Can't reach the database. Make sure Firestore is created in your Firebase project.";
+    return 'Something went wrong' + (c ? ' (' + c + ')' : '') + '. Try again.';
+  };
   const paint = (node, p) => { node.textContent = p.emoji; node.style.background = 'hsl(' + p.hue + ' 55% 24%)'; node.style.boxShadow = '0 0 0 2px hsl(' + p.hue + ' 80% 65%)'; };
 
   /* ---------- night sky ---------- */
@@ -101,11 +107,7 @@
   /* ---------- lobby ---------- */
   function renderMe() { paint($('#meAv'), me); $('#meName').textContent = me.alias; paint($('#searchAv'), me); }
   function renderCrowd() {
-    const n = S.crowd;
-    const c = $('#crowd'); c.replaceChildren();
-    if (!db) return;
-    if (n === 0) c.textContent = 'The sky is empty. Be the first lantern, or send this page to a friend.';
-    else { const b = el('b', null, String(n)); c.append(b, document.createTextNode(n === 1 ? ' lantern in the sky right now.' : ' lanterns in the sky right now.')); }
+    $('#crowd').textContent = db ? 'Two people have to press the button at the same time to be paired. Open the page on a second device to try it yourself.' : '';
   }
   function setFindState() {
     const b = $('#find'), note = $('#accessNote');
@@ -119,7 +121,7 @@
     if (!db) { b.disabled = true; b.textContent = 'Chat unavailable'; return; }
     b.disabled = false; b.textContent = 'Find a stranger'; note.hidden = true;
   }
-  $('#reroll').onclick = () => { me = newAlias(); store('hs_me', JSON.stringify(me)); renderMe(); };
+  $('#reroll').onclick = () => { me = newAlias(); renderMe(); };
 
   function show() {
     for (const p of ['lobby', 'search', 'room']) $('#v-' + p).hidden = S.phase !== p;
@@ -133,7 +135,7 @@
     stopHeartbeat();
     hb = setInterval(async () => {
       if (hbBusy || !db || S.phase === 'lobby') return;
-      hbBusy = true; try { await myDoc().update({ seen: Date.now() }); } catch (e) { /* ignore */ }
+      hbBusy = true; try { await myDoc().update({ seen: now() }); } catch (e) { /* ignore */ }
       hbBusy = false;
     }, 25000);
   }
@@ -141,17 +143,31 @@
 
   $('#find').onclick = async () => {
     if (!db || S.phase !== 'lobby') return;
-    S.phase = 'search'; show();
+    S.phase = 'search'; S.serverOk = false; show();
+    const note = $('#searchNote'); note.hidden = true;
+    clearTimeout(S.noteTimer);
+    S.noteTimer = setTimeout(() => {
+      if (S.phase === 'search' && !S.serverOk) {
+        note.hidden = false;
+        note.textContent = "Still can't reach the database. In Firebase, check that Firestore is created and the rules are published.";
+      }
+    }, 12000);
     try {
-      await myDoc().set({ uid, alias: me.alias, emoji: me.emoji, hue: me.hue, joinedAt: Date.now(), seen: Date.now(), room: null, partner: null, expireAt: expiry() });
+      const t0 = Date.now();
+      await myDoc().set({ uid, alias: me.alias, emoji: me.emoji, hue: me.hue, joinedAt: t0, seen: t0, room: null, partner: null, expireAt: expiry(), ts: firebase.firestore.FieldValue.serverTimestamp() });
+      try { const snap = await myDoc().get(); const ts = snap.exists && snap.data().ts; if (ts && ts.toMillis) skew = ts.toMillis() - t0; } catch (e) { /* keep skew 0 */ }
+      if (S.phase !== 'search') return;
+      const t1 = now();
+      await myDoc().update({ joinedAt: t1, seen: t1 });
+      if (S.phase !== 'search') return;
       startHeartbeat(); S.lobby = new Map(); watchLobby();
     } catch (e) {
-      S.phase = 'lobby'; show();
-      toast("Couldn't join. This page needs contributor access to chat.");
+      clearTimeout(S.noteTimer);
+      S.phase = 'lobby'; show(); toast(errMsg(e));
     }
   };
   async function backToLobby() {
-    S.phase = 'lobby'; stopHeartbeat(); unwatch(); S.lobby = new Map(); show();
+    S.phase = 'lobby'; clearTimeout(S.noteTimer); stopHeartbeat(); unwatch(); S.lobby = new Map(); show();
     try { await myDoc().delete(); } catch (e) { /* ignore */ }
     refreshCrowd();
   }
@@ -161,10 +177,14 @@
   function unwatch() { if (S.lobbyUnsub) { try { S.lobbyUnsub(); } catch (e) { /* ignore */ } S.lobbyUnsub = null; } }
   function watchLobby() {
     unwatch();
-    S.lobbyUnsub = db.collection('lobby').where('seen', '>', Date.now() - 90000).onSnapshot((snap) => {
+    S.lobbyUnsub = db.collection('lobby').where('seen', '>', now() - 90000).onSnapshot((snap) => {
+      if (!snap.metadata.fromCache) { S.serverOk = true; const n = $('#searchNote'); if (n) n.hidden = true; }
       S.lobby = new Map(snap.docs.map((d) => [d.id, d.data()]));
       onLobby();
-    }, () => toast('Lost the connection to the lobby.'));
+    }, (e) => {
+      const n = $('#searchNote'); if (n) { n.hidden = false; n.textContent = errMsg(e); }
+      toast(errMsg(e));
+    });
   }
   function watchPartner(pid) {
     unwatch();
@@ -173,10 +193,7 @@
       onLobby();
     }, () => {});
   }
-  async function refreshCrowd() {
-    try { const q = await db.collection('lobby').where('seen', '>', Date.now() - 70000).get(); S.crowd = q.docs.length; } catch (e) { /* ignore */ }
-    renderCrowd();
-  }
+  function refreshCrowd() { renderCrowd(); }
 
   /* ---------- matching ---------- */
   function onLobby() {
@@ -202,7 +219,7 @@
     return enterRoom(room, pid);
   }
   async function enterRoom(room, pid) {
-    if (S.matching) return; S.matching = true;
+    if (S.matching) return; S.matching = true; clearTimeout(S.noteTimer);
     try { await myDoc().update({ room, partner: pid }); } catch (e) { S.matching = false; return; }
     const pd = S.lobby.get(pid) || {};
     S.peer = { alias: pd.alias || 'Stranger', emoji: pd.emoji || '🙂', hue: pd.hue == null ? 200 : pd.hue };
@@ -305,7 +322,7 @@
   }
   let lastSend = 0;
   async function send(text, kind) {
-    await db.collection('rooms/' + S.rid + '/msgs').add({ from: uid, text, ts: Date.now(), kind: kind || 'msg', expireAt: expiry() });
+    await db.collection('rooms/' + S.rid + '/msgs').add({ from: uid, text, ts: now(), kind: kind || 'msg', expireAt: expiry() });
   }
   $('#composer').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -435,7 +452,7 @@
     S.rid = null; S.partner = null; unwatch();
     if (requeue) {
       S.phase = 'search'; S.lobby = new Map(); show(); watchLobby();
-      try { await myDoc().update({ room: null, partner: null, joinedAt: Date.now(), seen: Date.now() }); } catch (e) { toast("Couldn't rejoin the queue."); }
+      try { await myDoc().update({ room: null, partner: null, joinedAt: now(), seen: now() }); } catch (e) { toast("Couldn't rejoin the queue."); }
     } else { await backToLobby(); }
     cleanup(room);
   }
